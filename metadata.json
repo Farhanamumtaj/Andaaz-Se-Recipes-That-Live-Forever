@@ -1,0 +1,6 @@
+{
+  "name": "Andaaz Se – Recipes That Live Forever",
+  "description": "An AI-powered family recipe preservation platform that synchronizes spoken cooking stories with visual actions to create multilingual heirloom cookbooks.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

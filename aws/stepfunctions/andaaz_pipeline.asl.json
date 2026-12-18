@@ -1,0 +1,243 @@
+{
+  "Comment": "Andaaz Se Asynchronous Multi-Session Video Processing Pipeline",
+  "StartAt": "ValidateUpload",
+  "States": {
+    "ValidateUpload": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${ValidateUploadLambdaArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "sessionId.$": "$.Payload.sessionId",
+        "userId.$": "$.Payload.userId",
+        "bucket.$": "$.Payload.bucket",
+        "videoKey.$": "$.Payload.videoKey",
+        "title.$": "$.Payload.title",
+        "cookName.$": "$.Payload.cookName",
+        "outputLanguage.$": "$.Payload.outputLanguage",
+        "durationSeconds.$": "$.Payload.durationSeconds",
+        "videoSizeBytes.$": "$.Payload.videoSizeBytes",
+        "validated.$": "$.Payload.validated"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "MarkSessionFailed"
+        }
+      ],
+      "Next": "ExtractAudioAndFrames"
+    },
+    "ExtractAudioAndFrames": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::ecs:runTask.sync",
+      "Parameters": {
+        "LaunchType": "FARGATE",
+        "Cluster": "${EcsClusterArn}",
+        "TaskDefinition": "${EcsTaskDefinitionArn}",
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "Subnets": ${EcsSubnetsJson},
+            "SecurityGroups": ${EcsSecurityGroupsJson},
+            "AssignPublicIp": "ENABLED"
+          }
+        },
+        "Overrides": {
+          "ContainerOverrides": [
+            {
+              "Name": "andaaz-video-processor",
+              "Environment": [
+                { "Name": "SESSION_ID", "Value.$": "$.sessionId" },
+                { "Name": "USER_ID", "Value.$": "$.userId" },
+                { "Name": "BUCKET_NAME", "Value.$": "$.bucket" },
+                { "Name": "VIDEO_KEY", "Value.$": "$.videoKey" },
+                { "Name": "SESSIONS_TABLE", "Value": "AndaazSessions" }
+              ]
+            }
+          ]
+        }
+      },
+      "ResultPath": "$.ecsResult",
+      "Retry": [
+        {
+          "ErrorEquals": ["ECS.AmazonECSException", "States.TaskFailed"],
+          "IntervalSeconds": 5,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "MarkSessionFailed"
+        }
+      ],
+      "Next": "StartTranscription"
+    },
+    "StartTranscription": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${StartTranscriptionLambdaArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "sessionId.$": "$.Payload.sessionId",
+        "userId.$": "$.Payload.userId",
+        "bucket.$": "$.Payload.bucket",
+        "videoKey.$": "$.Payload.videoKey",
+        "title.$": "$.Payload.title",
+        "cookName.$": "$.Payload.cookName",
+        "outputLanguage.$": "$.Payload.outputLanguage",
+        "hasAudio.$": "$.Payload.hasAudio",
+        "transcriptionJobName.$": "$.Payload.transcriptionJobName",
+        "rawTranscribeKey.$": "$.Payload.rawTranscribeKey",
+        "transcriptionStatus.$": "$.Payload.transcriptionStatus"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "MarkSessionFailed"
+        }
+      ],
+      "Next": "CheckIfAudioSkipped"
+    },
+    "CheckIfAudioSkipped": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.transcriptionStatus",
+          "StringEquals": "SKIPPED_NO_AUDIO",
+          "Next": "GetTranscription"
+        }
+      ],
+      "Default": "WaitForTranscription"
+    },
+    "WaitForTranscription": {
+      "Type": "Wait",
+      "Seconds": 10,
+      "Next": "GetTranscription"
+    },
+    "GetTranscription": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${GetTranscriptionLambdaArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "sessionId.$": "$.Payload.sessionId",
+        "userId.$": "$.Payload.userId",
+        "bucket.$": "$.Payload.bucket",
+        "videoKey.$": "$.Payload.videoKey",
+        "title.$": "$.Payload.title",
+        "cookName.$": "$.Payload.cookName",
+        "outputLanguage.$": "$.Payload.outputLanguage",
+        "hasAudio.$": "$.Payload.hasAudio",
+        "transcriptionJobName.$": "$.Payload.transcriptionJobName",
+        "transcriptionStatus.$": "$.Payload.transcriptionStatus",
+        "transcriptKey.$": "$.Payload.transcriptKey",
+        "detectedLanguage.$": "$.Payload.detectedLanguage"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 3,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "MarkSessionFailed"
+        }
+      ],
+      "Next": "IsTranscriptionComplete"
+    },
+    "IsTranscriptionComplete": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.transcriptionStatus",
+          "StringEquals": "COMPLETED",
+          "Next": "AnalyzeFramesAndReconcile"
+        },
+        {
+          "Variable": "$.transcriptionStatus",
+          "StringEquals": "FAILED",
+          "Next": "MarkSessionFailed"
+        }
+      ],
+      "Default": "WaitForTranscription"
+    },
+    "AnalyzeFramesAndReconcile": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${AnalyzeReconcileLambdaArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "sessionId.$": "$.Payload.sessionId",
+        "status.$": "$.Payload.status",
+        "recipeKey.$": "$.Payload.recipeKey"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 3,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "MarkSessionFailed"
+        }
+      ],
+      "End": true
+    },
+    "MarkSessionFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${MarkFailedLambdaArn}",
+        "Payload": {
+          "sessionId.$": "$.sessionId",
+          "userId.$": "$.userId",
+          "error.$": "$.error"
+        }
+      },
+      "Next": "PipelineFailed"
+    },
+    "PipelineFailed": {
+      "Type": "Fail",
+      "Error": "AndaazSePipelineError",
+      "Cause": "Video processing pipeline failed; check session status and CloudWatch logs."
+    }
+  }
+}

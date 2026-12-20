@@ -169,4 +169,4 @@ python3 -m unittest discover -s aws/tests -v
 
 ## Demo Video
 
-* **Watch the Demo:** [https://youtu.be/LchTRwM45Ho?si=X0xPPeEdFyqvBfRJ](https://www.google.com/search?q=%23)
+* **Watch the Demo:** [https://youtu.be/LchTRwM45Ho?si=X0xPPeEdFyqvBfRJ]

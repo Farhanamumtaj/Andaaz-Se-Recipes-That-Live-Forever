@@ -160,8 +160,8 @@ python3 -m unittest discover -s aws/tests -v
 
 ## Team Members
 
-| Name | Role | GitHub / LinkedIn |
-| --- | --- | --- |
+| Name | Role |
+| --- | --- |
 | **Jafina Zeenath** | Full-Stack & AI/ML Developer | 
 | **[Farhana Mumthaj]** |  Full-Stack & AI/ML Developer | 
 
